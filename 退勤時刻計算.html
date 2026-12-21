@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f1ea">
+<title>退勤時刻計算</title>
+<meta name="claude:search" content="出勤時刻、実働時間、昼休憩、途中の離席を入れると退勤時刻を計算するツール。時刻はアナログ時計の文字盤をタップやドラッグして指定する。結果の退勤時刻と、今からあと何分かを大きく表示する、生成りと墨色の静かなスマホ向け勤務時間計算機。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400&family=Noto+Sans+JP:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 静かで、飾らない道具
+   IDEA: 生成りの紙のメモ帳と、白い壁掛け時計
+   PICTURE: 細い数字の退勤時刻と、細い帯。時刻入力は白い文字盤
+   COLOUR and TYPE: 生成り地、墨色の文字、えんじの差し色をごく少し。数字は Inter の細字、和文は Noto Sans JP
+   LAYOUT: 結果を一番上、その下に入力を1列。線ではなく面の濃淡で区切る */
+:root{color-scheme:light;--bg:light-dark(#f4f1ea,#1b1a18);--card:light-dark(#fbfaf6,#23221f);--ink:light-dark(#3a3632,#e6e1d8);--mute:light-dark(#8a847b,#9a948a);--line:light-dark(#dcd6cb,#3a3733);--main:light-dark(#7f0019,#d9707f);--onmain:light-dark(#fbfaf6,#1b1a18);--soft:light-dark(#efebe3,#2b2a26);--away:light-dark(#b9a98e,#8f8470);--rest:light-dark(#d8d1c4,#4a4640);--face:light-dark(#fbfaf6,#23221f);--work:light-dark(#6e675e,#b9b2a6)}
+:root[data-theme]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.7 "Noto Sans JP","Hiragino Sans",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:520px;margin:0 auto;padding:24px max(4vw,16px) 48px}
+h1{font-size:15px;margin:0 0 14px;font-weight:400;color:var(--mute);letter-spacing:.08em}
+.card{background:var(--card);border-radius:20px;padding:24px;box-shadow:0 1px 2px rgba(60,50,40,.04),0 6px 20px rgba(60,50,40,.05)}
+.num{font-family:Inter,"Noto Sans JP",system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>退勤時刻計算</h1>
+
+<style>
+.res{text-align:center}
+.res .lbl{color:var(--mute);font-size:13px;letter-spacing:.1em}
+.big{margin:2px 0 6px;color:var(--ink);font-weight:200;font-size:clamp(60px,21vw,104px);line-height:1;letter-spacing:-.03em}
+.big.pop{animation:pop .3s ease-out}
+@keyframes pop{from{transform:scale(.94);opacity:.5}}
+.left{font-size:15px;color:var(--mute)}
+.left.done{color:var(--main)}
+.bar{display:flex;gap:3px;height:6px;margin:24px 0 8px}
+.bar i{display:block;height:100%;border-radius:3px}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+</style>
+<section class="card res" aria-live="polite">
+  <div class="lbl">退勤時刻</div>
+  <div class="big num" id="end">--:--</div>
+  <div class="left" id="left"></div>
+  <div class="bar" id="bar"></div>
+  <div class="ends num"><span id="bs"></span><span id="be"></span></div>
+</section>
+
+<style>
+.form{margin-top:16px;display:grid;gap:18px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+label,.lab{display:block;font-size:13px;margin-bottom:6px;color:var(--mute);letter-spacing:.06em}
+input,.tb{width:100%;font:inherit;font-size:18px;font-weight:400;min-height:52px;padding:8px 16px;border:0;border-radius:14px;background:var(--soft);color:var(--ink)}
+.tb{font-family:Inter,"Noto Sans JP",system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.tb svg{flex:none;width:16px;height:16px;color:var(--mute)}
+.tb.blank span{color:var(--mute)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;border-radius:14px;background:var(--soft);padding:4px}
+.step button{font-size:20px;font-weight:300;min-height:44px;border-radius:11px;background:var(--card);color:var(--ink);padding:0}
+.step button:disabled{opacity:.35;cursor:default}
+.step output{text-align:center;font-size:18px}
+.ah{display:flex;justify-content:space-between;align-items:baseline}
+.away{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 44px;gap:6px;align-items:center;margin-bottom:8px}
+.away>span{color:var(--mute)}
+button{font:inherit;font-weight:400;min-height:48px;border-radius:14px;border:0;background:var(--soft);color:var(--ink);cursor:pointer;transition:transform .1s}
+button:active{transform:scale(.97)}
+.add{width:100%;background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--mute)}
+.del{font-size:20px;color:var(--mute);background:transparent;border:0;padding:0}
+.empty{font-size:14px;color:var(--mute);margin:0 0 8px}
+</style>
+<section class="card form">
+  <div><span class="lab">出勤</span><div id="startBox"></div></div>
+  <div>
+    <span class="lab">実働時間</span>
+    <div class="step"><button type="button" id="wDn" aria-label="実働を15分減らす">−</button><output id="wOut" class="num" aria-live="polite">7時間30分</output><button type="button" id="wUp" aria-label="実働を15分増やす">＋</button></div>
+  </div>
+  <div>
+    <span class="lab">昼休憩</span>
+    <div class="step"><button type="button" id="lDn" aria-label="昼休憩を15分減らす">−</button><output id="lOut" class="num" aria-live="polite">60分</output><button type="button" id="lUp" aria-label="昼休憩を15分増やす">＋</button></div>
+  </div>
+  <div>
+    <span class="lab">離席</span>
+    <div id="aways"></div>
+    <button class="add" id="add" type="button">＋ 離席を追加</button>
+  </div>
+</section>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(30,26,22,.3);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.ov.open{display:flex}
+.pk{background:var(--card);color:var(--ink);border-radius:28px;width:min(340px,100%);padding:18px;box-shadow:0 12px 30px rgba(0,0,0,.18);animation:pop2 .18s ease-out}
+@keyframes pop2{from{transform:scale(.96);opacity:0}}
+.pt{font-size:13px;letter-spacing:.06em;color:var(--mute);margin:0 0 6px;text-align:center}
+.ph{display:flex;align-items:center;justify-content:center;gap:4px;margin-bottom:10px}
+.ph button{font-family:Inter,"Noto Sans JP",sans-serif;font-size:46px;font-weight:200;line-height:1;min-height:64px;padding:4px 14px;background:transparent;font-variant-numeric:tabular-nums}
+.ph button.on{color:var(--main);background:var(--soft)}
+.ph .c{font-size:40px;font-weight:300;color:var(--mute)}
+.nudge{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.nudge button{font-size:15px;min-height:44px}
+.clk{width:100%;aspect-ratio:1;touch-action:none;user-select:none;-webkit-user-select:none;display:block}
+.clk text{font:400 15px Inter,"Noto Sans JP",system-ui,sans-serif;fill:var(--ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.clk text.in{font-size:12px;fill:var(--mute)}
+.clk text.sel{fill:var(--onmain)}
+.pf{display:grid;grid-template-columns:1fr 1.4fr 1.4fr;gap:8px;margin-top:10px}
+.pf .ok{background:var(--main);color:var(--onmain)}
+.pf .clr{grid-column:1/-1;background:transparent;color:var(--mute);min-height:40px}
+</style>
+<div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="pt">
+  <div class="pk">
+    <p class="pt" id="pt">時刻</p>
+    <div class="ph"><button type="button" id="ph" class="on" aria-label="時を選ぶ">07</button><span class="c">:</span><button type="button" id="pm" aria-label="分を選ぶ">11</button></div>
+    <div class="nudge"><button type="button" data-n="-5">−5分</button><button type="button" data-n="-1">−1分</button><button type="button" data-n="1">＋1分</button><button type="button" data-n="5">＋5分</button></div>
+    <svg class="clk" id="clk" viewBox="0 0 280 280" aria-hidden="true"></svg>
+    <div class="pf"><button type="button" id="pnow">今</button><button type="button" id="pc">キャンセル</button><button type="button" class="ok" id="pok">OK</button><button type="button" class="clr" id="pclr" hidden>離席中</button></div>
+  </div>
+</div>
+
+<script>
+{
+/* ========== 基本 ========== */
+const $=id=>document.getElementById(id);
+const KEY='taikin-calc-v2';
+const MAX_WORK=960,MAX_LUNCH=180,STEP=15;
+const pad=n=>String(n).padStart(2,'0');
+const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+const dayKey=(d=new Date())=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const nowMin=(d=new Date())=>d.getHours()*60+d.getMinutes();
+const toMin=s=>{if(!s)return null;const[h,m]=s.split(':').map(Number);return h*60+m};
+const hhmm=m=>pad(Math.floor(m/60))+':'+pad(m%60);
+const fmt=m=>{m=Math.round(m);const next=m>=1440;return (next?'翌':'')+hhmm(((m%1440)+1440)%1440)};
+const dur=m=>{m=Math.max(0,Math.round(m));const h=Math.floor(m/60),r=m%60;return (h?h+'時間':'')+(r||!h?r+'分':'')};
+
+/* ========== 状態と保存 ========== */
+// 出勤時刻（'' は未入力）と離席はその日だけ。実働と休憩は日をまたいで残す
+const S={day:dayKey(),start:'',work:450,lunch:60,aways:[]};
+function resetDay(){S.day=dayKey();S.start='';S.aways=[]}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify({v:2,day:S.day,start:S.start,lunch:S.lunch,wh:Math.floor(S.work/60),wm:S.work%60,aways:S.aways}))}catch(e){}
+}
+// 保存が読めたときだけ反映する。読めないときは画面の値をそのまま残す
+function load(){
+  let d;
+  try{d=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){return}
+  if(!d||typeof d!=='object')return;
+  if(d.lunch!=null&&isFinite(+d.lunch))S.lunch=clamp(+d.lunch,0,MAX_LUNCH);
+  if(d.wh!=null&&isFinite(+d.wh))S.work=clamp(+d.wh*60+(+d.wm||0),0,MAX_WORK);
+  if(d.day!==dayKey()){resetDay();return}
+  S.day=d.day;
+  // 前の版は未入力を '00:00' で保存していたので、未入力として扱う
+  S.start=typeof d.start==='string'&&d.start!=='00:00'?d.start:'';
+  S.aways=Array.isArray(d.aways)?d.aways.map(a=>({s:String(a.s||''),e:String(a.e||'')})):[];
+}
+// 入力が変わったときの共通処理
+function commit(){save();render()}
+
+/* ========== 計算 ========== */
+// 出勤 st（分）から退勤を出す。離席は勤務に含めず、その分だけ後ろにずらす
+function compute(st,now){
+  if(now<st-180)now+=1440;              // 深夜をまたいだときの補正
+  const segs=[];
+  for(const a of S.aways){
+    let s=toMin(a.s);if(s==null)continue;
+    if(s<st-180)s+=1440;                // 出勤より3時間以上前の時刻は翌日扱い
+    let e;
+    if(a.e){e=toMin(a.e);if(e<s)e+=1440}
+    else{e=now;if(e<s)continue}         // 戻り未入力は「今まで離席中」
+    s=Math.max(s,st);
+    if(e>s)segs.push({s,e});
+  }
+  segs.sort((x,y)=>x.s-y.s);
+  const merged=[];                      // 重なった離席はまとめる
+  for(const g of segs){const l=merged[merged.length-1];if(l&&g.s<=l.e)l.e=Math.max(l.e,g.e);else merged.push({...g})}
+  let end=st+S.work+S.lunch;const used=[];
+  for(const g of merged)if(g.s<end){end+=g.e-g.s;used.push(g)}
+  return{end,now,used};
+}
+// 帯の区切り：勤務・離席を時系列に並べ、昼休憩は最初に収まる勤務の真ん中に置く
+function barParts(st,end,used){
+  let parts=[],cur=st;
+  for(const u of used){if(u.s>cur)parts.push(['w',u.s-cur]);parts.push(['a',u.e-u.s]);cur=u.e}
+  if(end>cur)parts.push(['w',end-cur]);
+  let rem=S.lunch;
+  if(rem){
+    const out=[];
+    for(const p of parts){
+      if(rem&&p[0]==='w'&&p[1]>rem){const h=Math.round((p[1]-rem)/2);out.push(['w',h],['l',rem],['w',p[1]-rem-h]);rem=0}
+      else out.push(p);
+    }
+    if(rem)out.push(['l',rem]);
+    parts=out;
+  }
+  return parts.filter(p=>p[1]>0);
+}
+
+/* ========== 表示 ========== */
+const ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const COLOR={w:'var(--work)',l:'var(--rest)',a:'var(--away)'};
+let lastEnd=null;
+
+function timeBtn(title,val,label,onPick,{clearable=false,blank='--:--'}={}){
+  const b=document.createElement('button');b.type='button';b.className='tb'+(val?'':' blank');
+  const sp=document.createElement('span');sp.textContent=val||blank;
+  b.append(sp);b.insertAdjacentHTML('beforeend',ICON);
+  b.setAttribute('aria-label',label+' '+(val||'未入力'));
+  b.addEventListener('click',()=>openPicker({title,val,onPick,ret:b,clearable}));
+  return b;
+}
+function renderStart(){
+  $('startBox').replaceChildren(timeBtn('出勤時刻',S.start,'出勤',v=>{S.start=v;commit()},{blank:'00:00'}));
+}
+function renderAways(){
+  const box=$('aways');
+  if(!S.aways.length){const p=document.createElement('p');p.className='empty';p.textContent='離席なし';box.replaceChildren(p);return}
+  box.replaceChildren(...S.aways.map((a,i)=>{
+    const r=document.createElement('div');r.className='away';
+    const t=document.createElement('span');t.textContent='〜';
+    const d=document.createElement('button');d.type='button';d.className='del';d.textContent='×';d.setAttribute('aria-label','この離席を削除');
+    d.addEventListener('click',()=>{S.aways.splice(i,1);commit()});
+    r.append(
+      timeBtn('離席した時刻',a.s,'離席 開始',v=>{a.s=v;commit()}),t,
+      timeBtn('戻った時刻',a.e,'離席 戻り',v=>{a.e=v;commit()},{clearable:true,blank:'離席中'}),d);
+    return r;
+  }));
+}
+function renderSteps(){
+  $('wOut').textContent=dur(S.work);$('lOut').textContent=S.lunch?dur(S.lunch):'なし';
+  $('wDn').disabled=S.work<=0;$('wUp').disabled=S.work>=MAX_WORK;
+  $('lDn').disabled=S.lunch<=0;$('lUp').disabled=S.lunch>=MAX_LUNCH;
+}
+function showEnd(txt){
+  if(txt===lastEnd)return;
+  const big=$('end');big.textContent=txt;lastEnd=txt;
+  big.classList.remove('pop');void big.offsetWidth;big.classList.add('pop');
+}
+function setLeft(text,done=false){const L=$('left');L.textContent=text;L.className='left'+(done?' done':'')}
+function renderResult(){
+  const st=toMin(S.start),bar=$('bar');
+  if(st==null){showEnd('--:--');setLeft('出勤時刻を入れてください');bar.replaceChildren();$('bs').textContent=$('be').textContent='';return}
+  const{end,now,used}=compute(st,nowMin());
+  const txt=fmt(end);showEnd(txt);
+  if(now<st)setLeft('まだ出勤前です');
+  else if(S.aways.some(a=>a.s&&!a.e))setLeft('離席中');
+  else if(end>now)setLeft('あと '+dur(end-now));
+  else setLeft('お疲れさまです',true);
+  bar.replaceChildren(...barParts(st,end,used).map(([k,v])=>{const i=document.createElement('i');i.style.flex=v+' 1 0';i.style.background=COLOR[k];return i}));
+  $('bs').textContent=fmt(st);$('be').textContent=txt;
+}
+function render(){renderStart();renderAways();renderSteps();renderResult()}
+
+/* ========== アナログ時計ピッカー ========== */
+const P={h:0,m:0,mode:'h',onPick:null,ret:null};
+const clk=$('clk'),C=140,RO=108,RI=72;
+const pos=(i,r)=>{const a=i/12*2*Math.PI-Math.PI/2;return[C+r*Math.cos(a),C+r*Math.sin(a)]};
+const setHM=t=>{t=(t%1440+1440)%1440;P.h=Math.floor(t/60);P.m=t%60};
+function drawClock(){
+  const hour=P.mode==='h';
+  const[x,y]=hour?pos(P.h%12,P.h===0||P.h>12?RI:RO):pos(P.m/5,RO);
+  let s=`<circle cx="${C}" cy="${C}" r="134" fill="var(--soft)"/>`
+    +`<line x1="${C}" y1="${C}" x2="${x}" y2="${y}" stroke="var(--main)" stroke-width="1.5"/>`
+    +`<circle cx="${C}" cy="${C}" r="3" fill="var(--main)"/><circle cx="${x}" cy="${y}" r="19" fill="var(--main)"/>`;
+  for(let i=0;i<12;i++){
+    const[a,b]=pos(i,RO);
+    if(hour){
+      const ho=i||12,hi=i?i+12:0,[c,d]=pos(i,RI);
+      s+=`<text x="${a}" y="${b}" class="${P.h===ho?'sel':''}">${ho}</text><text x="${c}" y="${d}" class="in ${P.h===hi?'sel':''}">${pad(hi)}</text>`;
+    }else s+=`<text x="${a}" y="${b}" class="${P.m===i*5?'sel':''}">${pad(i*5)}</text>`;
+  }
+  if(!hour&&P.m%5)s+=`<circle cx="${x}" cy="${y}" r="4" fill="var(--onmain)"/>`;
+  clk.innerHTML=s;
+  $('ph').textContent=pad(P.h);$('pm').textContent=pad(P.m);
+  $('ph').classList.toggle('on',hour);$('pm').classList.toggle('on',!hour);
+}
+function pickAt(ev){
+  const r=clk.getBoundingClientRect();
+  const x=(ev.clientX-r.left)/r.width*280-C,y=(ev.clientY-r.top)/r.height*280-C;
+  let ang=Math.atan2(y,x)+Math.PI/2;if(ang<0)ang+=2*Math.PI;
+  const turn=ang/(2*Math.PI);
+  if(P.mode==='h'){const i=Math.round(turn*12)%12;P.h=Math.hypot(x,y)<(RO+RI)/2?(i?i+12:0):(i||12)}
+  else P.m=Math.round(turn*60)%60;
+  drawClock();
+}
+function openPicker({title,val,onPick,ret,clearable=false}){
+  setHM(toMin(val)??nowMin());
+  Object.assign(P,{mode:'h',onPick,ret});
+  $('pt').textContent=title;$('pclr').hidden=!clearable;
+  drawClock();$('ov').classList.add('open');$('pok').focus();
+}
+const isOpen=()=>$('ov').classList.contains('open');
+function closePicker(value){
+  $('ov').classList.remove('open');
+  if(P.ret&&P.ret.isConnected)try{P.ret.focus()}catch(_){}
+  const f=P.onPick;P.onPick=null;
+  if(value!==undefined&&f)f(value);     // value が undefined ならキャンセル
+}
+let dragging=false;
+clk.addEventListener('pointerdown',e=>{dragging=true;try{clk.setPointerCapture(e.pointerId)}catch(_){}pickAt(e)});
+clk.addEventListener('pointermove',e=>{if(dragging)pickAt(e)});
+clk.addEventListener('pointerup',e=>{if(!dragging)return;dragging=false;pickAt(e);if(P.mode==='h'){P.mode='m';drawClock()}});
+clk.addEventListener('pointercancel',()=>{dragging=false});
+$('ph').addEventListener('click',()=>{P.mode='h';drawClock()});
+$('pm').addEventListener('click',()=>{P.mode='m';drawClock()});
+for(const b of document.querySelectorAll('.nudge button'))
+  b.addEventListener('click',()=>{setHM(P.h*60+P.m+(+b.dataset.n));P.mode='m';drawClock()});
+$('pnow').addEventListener('click',()=>{setHM(nowMin());drawClock()});
+$('pok').addEventListener('click',()=>closePicker(hhmm(P.h*60+P.m)));
+$('pclr').addEventListener('click',()=>closePicker(''));
+$('pc').addEventListener('click',()=>closePicker());
+$('ov').addEventListener('click',e=>{if(e.target===$('ov'))closePicker()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isOpen())closePicker()});
+
+/* ========== 操作 ========== */
+const step=(k,d,max)=>()=>{S[k]=clamp(S[k]+d,0,max);commit()};
+$('wDn').addEventListener('click',step('work',-STEP,MAX_WORK));$('wUp').addEventListener('click',step('work',STEP,MAX_WORK));
+$('lDn').addEventListener('click',step('lunch',-STEP,MAX_LUNCH));$('lUp').addEventListener('click',step('lunch',STEP,MAX_LUNCH));
+// 離席の追加：離席した時刻を決めたら、続けて戻り時刻を聞く（キャンセルなら離席中のまま）
+$('add').addEventListener('click',()=>{
+  const ret=$('add');
+  openPicker({title:'離席した時刻',ret,onPick:s=>{
+    const a={s,e:''};S.aways.push(a);commit();
+    openPicker({title:'戻った時刻',ret,clearable:true,onPick:e=>{a.e=e;commit()}});
+  }});
+});
+
+/* ========== 起動と更新 ========== */
+load();save();render();
+// 30秒ごとに残り時間を更新し、0:00 を過ぎたら出勤時刻と離席をリセット
+const tick=setInterval(()=>{if(S.day!==dayKey()){resetDay();commit()}else renderResult()},30000);
+// ほかの画面（別タブなど）で変わった内容を取り込む
+const sync=()=>{if(isOpen())return;load();render()};
+window.addEventListener('storage',e=>{if(e.key===KEY)sync()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
+window.addEventListener('pageshow',e=>{if(e.persisted)sync()});
+}
+</script>
+</body>
+</html>
